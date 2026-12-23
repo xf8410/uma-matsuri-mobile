@@ -33,7 +33,7 @@ def load_desktop(path):
         if not line:
             continue
         payload = json.loads(line)
-        if payload.get("type") == "connected":
+        if payload.get("event") == "connected":
             continue
         rows.append(payload)
     return rows
@@ -61,11 +61,20 @@ def main():
         decisions += 1
         if m.get("action_index") == d.get("action_index"):
             action_match += 1
-        for field in ("action_index", "candidate_descriptions",
-                      "candidate_scores"):
+        for field in ("action_index", "candidate_descriptions"):
             if m.get(field) != d.get(field):
                 mismatches.append((i, field, m.get(field), d.get(field),
                                    m.get("turn"), d.get("turn")))
+        # 候选分跨构建浮点末位可差 ~1e-13（lto/codegen），相对容差 1e-9；
+        # 动作与描述仍须逐字全等，容差不掩盖决策差异。
+        ms, ds = m.get("candidate_scores") or [], d.get("candidate_scores") or []
+        if len(ms) != len(ds) or any(
+            (a is None) != (b is None)
+            or (a is not None and abs(a - b) > 1e-9 * max(1.0, abs(b)))
+            for a, b in zip(ms, ds)
+        ):
+            mismatches.append((i, "candidate_scores", ms, ds,
+                               m.get("turn"), d.get("turn")))
 
     print(f"decision={decisions} action_match={action_match}"
           f" ({(action_match / decisions * 100 if decisions else 0):.1f}%)")
