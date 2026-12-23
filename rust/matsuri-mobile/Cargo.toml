@@ -1,0 +1,12 @@
+[package]
+name = "matsuri-mobile"
+version = "0.1.0"
+edition = "2021"
+# 手机决策库：只依赖 matsuri-ai + matsuri-core，下游关默认特性剪并行后端/文件监听。
+# 引擎 umaai_next 子模块未拉取，CI 交叉编译冒烟先行。
+[lib]
+crate-type = ["cdylib"]
+[dependencies]
+# matsuri-ai = { path = "../../repo/crates/matsuri-ai", default-features = false }
+jni = "0.21"
+# serde_json = "1"
