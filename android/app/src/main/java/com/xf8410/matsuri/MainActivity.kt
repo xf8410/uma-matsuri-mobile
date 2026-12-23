@@ -13,7 +13,10 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private val rx = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            status.text = DecisionText.render(i.getStringExtra("json") ?: "")
+            val src = i.getStringExtra("source") ?: ""
+            val file = i.getStringExtra("file") ?: ""
+            status.text = DecisionText.render(i.getStringExtra("json") ?: "") +
+                if (src.isNotEmpty()) "\n来源：$src/$file" else ""
         }
     }
     override fun onCreate(b: Bundle?) { super.onCreate(b)
@@ -31,17 +34,23 @@ class MainActivity : Activity() {
         root.addView(row)
         root.addView(Button(this).apply { text = "开悬浮窗权限"; setOnClickListener {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } })
-        root.addView(Button(this).apply { text = "开全部文件访问（读 Download 帧目录）"; setOnClickListener {
+        root.addView(Button(this).apply { text = "开全部文件访问（读 hachimi + Download 双帧目录）"; setOnClickListener {
             if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager())
                 startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                     Uri.parse("package:$packageName")))
             else Toast.makeText(this@MainActivity, "已授权或系统版本不需要", Toast.LENGTH_SHORT).show() } })
         root.addView(Button(this).apply { text = "启动监听+悬浮窗"; setOnClickListener {
             startForegroundService(Intent(this@MainActivity, FrameWatchService::class.java))
-            startService(Intent(this@MainActivity, OverlayService::class.java)) } })
+            if (Settings.canDrawOverlays(this@MainActivity)) {
+                startService(Intent(this@MainActivity, OverlayService::class.java))
+                status.text = "监听中：hachimi/matsuri（优先）+ Download/uma_so/matsuri，等待新帧"
+            } else {
+                Toast.makeText(this@MainActivity, "监听已启动；悬浮窗未授权，点上方按钮开权限", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            } } })
         root.addView(Button(this).apply { text = "重置会话（新一局）"; setOnClickListener {
-            Thread { NativeBridge.nativeReset()
-                runOnUiThread { status.text = "会话已重置，等待新帧" } }.start() } })
+            Thread { NativeBridge.nativeReset(); FrameStore.markLatestSeen()
+                runOnUiThread { status.text = "会话已重置，等待新帧（旧帧不重喂）" } }.start() } })
         setContentView(root)
         registerReceiver(rx, IntentFilter(FrameWatchService.ACTION_DECISION), RECEIVER_NOT_EXPORTED)
         Thread { val s = Engine.ensure(this); runOnUiThread { status.text = s } }.start()
