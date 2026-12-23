@@ -71,7 +71,7 @@ data class FrameMeta(
     val length: Long, val priority: Int, val sourceLabel: String,
 )
 data class Frame(val json: String, val sourceLabel: String, val fileName: String)
-/** 候选帧文件名：frame*/ *turn* / latest.json；隐藏文件与 .tmp 半截文件排除。 */
+/** 候选帧文件名：含 frame 或 turn 的 .json，或 latest.json；隐藏/半截文件排除。 */
 object FrameNames {
     fun isCandidate(name: String): Boolean {
         val n = name.lowercase()
