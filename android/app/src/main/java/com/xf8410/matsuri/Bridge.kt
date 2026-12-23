@@ -160,12 +160,17 @@ object DecisionText {
      *  101速/105耐/102力/103根/106智，位置按属性不按 ID 序）。 */
     fun positionHint(desc: String): String {
         val d = actionName(desc)
+        // 先全称后简称：「智力训练」含子串「力训练」，简称先查会误判第3个。
+        val full = listOf(
+            "速度" to ("速" to 1), "耐力" to ("耐" to 2), "力量" to ("力" to 3),
+            "根性" to ("根" to 4), "智力" to ("智" to 5))
+        for ((name, ap) in full)
+            if (d.contains("${name}训练"))
+                return "点训练页从左第${ap.second}个按钮（${ap.first}）"
         val axes = listOf("速" to 1, "耐" to 2, "力" to 3, "根" to 4, "智" to 5)
-        for ((axis, pos) in axes) {
-            if (d.contains("${axis}训练") || d.contains("${axis}度训练") ||
-                d.contains("${axis}力训练") || d.contains("${axis}性训练"))
+        for ((axis, pos) in axes)
+            if (d.contains("${axis}训练"))
                 return "点训练页从左第${pos}个按钮（${axis}）"
-        }
         return when {
             d.contains("休息") -> "点「休息」按钮"
             d.contains("外出") || d.contains("出门") -> "点「外出」按钮"

@@ -10,6 +10,8 @@ class DecisionTextTest {
     @Test fun trainingPositions() {
         assertEquals("点训练页从左第1个按钮（速）", DecisionText.positionHint("速度训练 100"))
         assertEquals("点训练页从左第5个按钮（智）", DecisionText.positionHint("智力训练"))
+        assertEquals("点训练页从左第2个按钮（耐）", DecisionText.positionHint("耐力训练"))
+        assertEquals("点训练页从左第3个按钮（力）", DecisionText.positionHint("力量训练"))
         assertEquals("点「休息」按钮", DecisionText.positionHint("休息"))
         assertEquals("点同名稽古/排练按钮", DecisionText.positionHint("流镝稽古 572.2"))
         assertEquals("在游戏里点同名按钮", DecisionText.positionHint("未知动作"))
