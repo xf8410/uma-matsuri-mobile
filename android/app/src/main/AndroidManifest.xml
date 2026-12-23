@@ -4,6 +4,9 @@
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+ <!-- 同机文件桥直读 Download/uma_so/matsuri/：分区存储下需全部文件访问，
+      私有自用侧载；真机验后若改 SAF 再撤。 -->
+ <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
  <application android:label="Matsuri手机版" android:theme="@style/Theme.Matsuri">
   <activity android:name=".MainActivity" android:exported="true">
    <intent-filter><action android:name="android.intent.action.MAIN"/>

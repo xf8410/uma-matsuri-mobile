@@ -1,12 +1,22 @@
 [package]
 name = "matsuri-mobile"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-# 手机决策库：只依赖 matsuri-ai + matsuri-core，下游关默认特性剪并行后端/文件监听。
-# 引擎 umaai_next 子模块未拉取，CI 交叉编译冒烟先行。
+# 手机决策库：真引擎接线。决策本体复用 matsuri-ai::OnlineSession，不重写。
+# 引擎源码由 CI checkout 到仓库根 engine/（xf8410/umaai-matsuri PR#6 修复分支
+# + umaai_next 子模块）；本地不运行克隆仓代码，验证走 CI。
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
-# matsuri-ai = { path = "../../repo/crates/matsuri-ai", default-features = false }
+matsuri-ai = { path = "../../engine/crates/matsuri-ai" }
+matsuri-core = { path = "../../engine/crates/matsuri-core" }
+umaai = { path = "../../engine/umaai_next/crates/umaai" }
+anyhow = "1"
+serde_json = "1"
+rayon = "1.12"
 jni = "0.21"
-# serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"

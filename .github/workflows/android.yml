@@ -3,13 +3,85 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      engine_ref:
+        description: "引擎分支（xf8410/umaai-matsuri）"
+        default: "fix/weird-ops-aptitude-20261223"
 permissions:
   contents: write
+env:
+  # 真引擎来源：fork PR#6 修复分支 + umaai_next 子模块（钉版见引擎仓）。
+  # 上游 CC BY-NC-SA 4.0；引擎仓 umaai-next 无 LICENSE 文件，公开发布前须确认。
+  ENGINE_REPO: xf8410/umaai-matsuri
+  ENGINE_REF: ${{ inputs.engine_ref || 'fix/weird-ops-aptitude-20261223' }}
 jobs:
-  build:
+  replay-consistency:
+    # 帧回放对桌面推荐一致性：手写档严格逐帧一致才过；搜索档只报告。
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.ENGINE_REPO }}
+          ref: ${{ env.ENGINE_REF }}
+          path: engine
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: replay-${{ env.ENGINE_REF }}
+          workspaces: |
+            rust/matsuri-mobile
+            engine
+      - name: Engine version
+        run: |
+          git -C engine log --oneline -1
+          git -C engine submodule status
+          ls engine/data/
+      - name: Build mobile replay + desktop cli
+        run: |
+          cargo build --release --manifest-path rust/matsuri-mobile/Cargo.toml --bin replay
+          cargo build --release --manifest-path engine/Cargo.toml -p matsuri-cli
+      - name: Prepare replay frames
+        run: |
+          mkdir -p /tmp/replay-frames
+          cp samples/frame-turn40.json /tmp/replay-frames/game0_turn40.json
+          ls -lh /tmp/replay-frames/
+      - name: Hand tier (search_n=0) strict consistency
+        run: |
+          ./rust/matsuri-mobile/target/release/replay \
+            --data engine/data --frames /tmp/replay-frames \
+            --search-n 0 --out /tmp/mobile-hand.jsonl
+          (cd engine && ./target/release/matsuri online \
+            --replay /tmp/replay-frames --json --trainer matsuri) \
+            > /tmp/desktop-hand.jsonl
+          echo "--- mobile ---"; cat /tmp/mobile-hand.jsonl
+          echo "--- desktop ---"; cat /tmp/desktop-hand.jsonl
+          python3 tools/replay_compare.py /tmp/mobile-hand.jsonl /tmp/desktop-hand.jsonl
+      - name: Search tier (search_n=512) consistency report
+        continue-on-error: true
+        run: |
+          ./rust/matsuri-mobile/target/release/replay \
+            --data engine/data --frames /tmp/replay-frames \
+            --search-n 512 --out /tmp/mobile-search.jsonl
+          (cd engine && MATSURI_SEARCH_N=512 ./target/release/matsuri online \
+            --replay /tmp/replay-frames --json --trainer search) \
+            > /tmp/desktop-search.jsonl
+          echo "--- mobile ---"; cat /tmp/mobile-search.jsonl
+          echo "--- desktop ---"; cat /tmp/desktop-search.jsonl
+          python3 tools/replay_compare.py /tmp/mobile-search.jsonl \
+            /tmp/desktop-search.jsonl --report-only
+  build:
+    needs: replay-consistency
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.ENGINE_REPO }}
+          ref: ${{ env.ENGINE_REF }}
+          path: engine
+          submodules: recursive
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -24,25 +96,47 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-${{ env.ENGINE_REF }}
+          workspaces: rust/matsuri-mobile
       - name: Install cargo-ndk
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-ndk
-      - name: Cross-compile Rust .so (arm64-v8a)
+      - name: Bundle engine data into assets
+        run: |
+          mkdir -p android/app/src/main/assets/data
+          cp engine/data/* android/app/src/main/assets/data/
+          ENGINE_SHA=$(git -C engine rev-parse HEAD)
+          echo "${ENGINE_REPO}@${ENGINE_REF} ${ENGINE_SHA}" \
+            > android/app/src/main/assets/data-version.txt
+          cat android/app/src/main/assets/data-version.txt
+          du -sh android/app/src/main/assets/data
+          ls android/app/src/main/assets/data/
+      - name: Cross-compile Rust .so (arm64-v8a, real engine)
         working-directory: rust/matsuri-mobile
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/26.1.10909125"
-          cargo ndk -t arm64-v8a -o ../../android/app/src/main/jniLibs build --release
+          cargo ndk -t arm64-v8a -o ../../android/app/src/main/jniLibs \
+            build --release --lib
           ls -lh ../../android/app/src/main/jniLibs/arm64-v8a/
           file ../../android/app/src/main/jniLibs/arm64-v8a/libmatsuri_mobile.so
+          NM=$(find "$ANDROID_NDK_HOME" -name "llvm-nm" | head -1)
+          "$NM" -D ../../android/app/src/main/jniLibs/arm64-v8a/libmatsuri_mobile.so \
+            | grep -i "Java_com_xf8410_matsuri" || true
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
       - name: Assemble debug APK
         working-directory: android
         run: gradle assembleDebug --stacktrace
-      - name: Show APK
-        run: ls -lh android/app/build/outputs/apk/debug/
+      - name: Show APK contents
+        run: |
+          ls -lh android/app/build/outputs/apk/debug/
+          unzip -l android/app/build/outputs/apk/debug/app-debug.apk \
+            | grep -E "jniLibs|libmatsuri|assets/data|data-version" || true
+          sha256sum android/app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
@@ -53,9 +147,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="smoke-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
+          TAG="engine-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
           gh release create "$TAG" android/app/build/outputs/apk/debug/app-debug.apk \
-            --title "matsuri-mobile debug APK $TAG" \
-            --notes "CI smoke: Rust .so (arm64) + assembleDebug. Decision lib not wired yet (fail-closed stub). Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --title "matsuri-mobile 真引擎 APK $TAG" \
+            --notes "真决策引擎接线：matsuri-ai OnlineSession + data 随包，档位 0/512/1024/2048。引擎 ${ENGINE_REPO}@${ENGINE_REF}。回放一致性 job 已过（手写档严格）。未真机验证，首测别用主号。Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             --prerelease || gh release upload "$TAG" android/app/build/outputs/apk/debug/app-debug.apk --clobber
           gh release view "$TAG" --json url,assets
