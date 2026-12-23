@@ -147,10 +147,34 @@ object FrameStore {
         }
     }
 }
-/** 决策 JSON -> 三行人话：推荐 / 第二候选分差 / 状态行。
+/** 决策 JSON -> 照着点人话：大字首选（悬浮窗放大首行）/ 点哪个位置 /
+ *  第二候选分差 / 状态行。只显示推荐、用户自己在游戏里点，不自动化。
  *  口径：turn 0 基；期望终局分 t_n 八万级是判据，属性分不混报；
  *  手写档无搜索分明示。 */
 object DecisionText {
+    /** 候选描述尾部的估值数字（如「流镝稽古 572.2」）不是按钮名，剥掉。 */
+    fun actionName(desc: String): String =
+        desc.trim().replace(Regex("""\s+-?\d+(\.\d+)?$"""), "").ifBlank { desc.trim() }
+    /** 游戏内位置对应：只对名字明确的动作给位置，认不出的不猜、
+     *  让用户按同名按钮点。训练五钮左->右 速/耐/力/根/智（指令
+     *  101速/105耐/102力/103根/106智，位置按属性不按 ID 序）。 */
+    fun positionHint(desc: String): String {
+        val d = actionName(desc)
+        val axes = listOf("速" to 1, "耐" to 2, "力" to 3, "根" to 4, "智" to 5)
+        for ((axis, pos) in axes) {
+            if (d.contains("${axis}训练") || d.contains("${axis}度训练") ||
+                d.contains("${axis}力训练") || d.contains("${axis}性训练"))
+                return "点训练页从左第${pos}个按钮（${axis}）"
+        }
+        return when {
+            d.contains("休息") -> "点「休息」按钮"
+            d.contains("外出") || d.contains("出门") -> "点「外出」按钮"
+            d.contains("比赛") || d.contains("出赛") -> "点「比赛」按钮"
+            d.contains("稽古") || d.contains("排练") -> "点同名稽古/排练按钮"
+            d.contains("教诲") -> "按上面写的名字放教诲槽"
+            else -> "在游戏里点同名按钮"
+        }
+    }
     fun render(json: String): String = runCatching {
         val o = JSONObject(json)
         when (o.optString("type")) {
@@ -162,7 +186,7 @@ object DecisionText {
                 val best = desc?.optString(idx) ?: "动作#$idx"
                 val extra = o.optJSONObject("scenario_extra")
                 val source = extra?.optString("score_source") ?: ""
-                val sb = StringBuilder("T$turn 推荐：$best")
+                val sb = StringBuilder("★点这个★ ${actionName(best)}\n${positionHint(best)}（T$turn）")
                 if (scores != null && idx >= 0 && !scores.isNull(idx)) {
                     var second = Double.NEGATIVE_INFINITY; var secondDesc = ""
                     for (i in 0 until scores.length()) {
@@ -172,7 +196,7 @@ object DecisionText {
                     }
                     if (second != Double.NEGATIVE_INFINITY) {
                         val diff = scores.optDouble(idx) - second
-                        sb.append("\n第二：$secondDesc（差 ${"%.0f".format(diff)}）")
+                        sb.append("\n第二：${actionName(secondDesc)}（差 ${"%.0f".format(diff)}，不用点）")
                     }
                 }
                 val expected = extra?.optLong("expected_score", -1L) ?: -1L

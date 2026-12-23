@@ -5,6 +5,13 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.*
 import android.provider.Settings
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.AbsoluteSizeSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.graphics.Typeface
+import android.util.TypedValue
 import android.view.*
 import android.widget.TextView
 /** 前台服务保活 + 双目录轮询（500ms）：hachimi/matsuri 优先 +
@@ -60,8 +67,21 @@ class OverlayService : Service() {
         override fun onReceive(c: Context, i: Intent) {
             val src = i.getStringExtra("source") ?: ""
             val file = i.getStringExtra("file") ?: ""
-            tv?.text = DecisionText.render(i.getStringExtra("json") ?: "") +
+            val body = DecisionText.render(i.getStringExtra("json") ?: "") +
                 if (src.isNotEmpty()) "\n来源：$src/$file" else ""
+            tv?.text = bigFirstLine(body)
+        }
+        /** 首行大字加粗黄色（★点这个★ 动作名），其余小字：
+         *  用户不用读懂分数，照首选在游戏里自己点。 */
+        private fun bigFirstLine(body: String): CharSequence {
+            val end = body.indexOf('\n').let { if (it < 0) body.length else it }
+            val sp = SpannableString(body)
+            val px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 28f,
+                resources.displayMetrics).toInt()
+            sp.setSpan(AbsoluteSizeSpan(px), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sp.setSpan(StyleSpan(Typeface.BOLD), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sp.setSpan(ForegroundColorSpan(Color.YELLOW), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            return sp
         }
     }
     override fun onCreate() { super.onCreate()
