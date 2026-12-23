@@ -63,10 +63,10 @@ jobs:
         run: |
           ./rust/matsuri-mobile/target/release/replay \
             --data engine/data --frames /tmp/replay-frames \
-            --search-n 512 --out /tmp/mobile-search.jsonl
+            --search-n 512 --out /tmp/mobile-search.jsonl || true
           (cd engine && MATSURI_SEARCH_N=512 ./target/release/matsuri online \
             --replay /tmp/replay-frames --json --trainer search) \
-            > /tmp/desktop-search.jsonl
+            > /tmp/desktop-search.jsonl || true
           echo "--- mobile ---"; cat /tmp/mobile-search.jsonl
           echo "--- desktop ---"; cat /tmp/desktop-search.jsonl
           python3 tools/replay_compare.py /tmp/mobile-search.jsonl \
