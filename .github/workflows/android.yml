@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -42,7 +44,18 @@ jobs:
       - name: Show APK
         run: ls -lh android/app/build/outputs/apk/debug/
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: matsuri-mobile-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Publish APK as release asset (artifact quota fallback)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="smoke-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
+          gh release create "$TAG" android/app/build/outputs/apk/debug/app-debug.apk \
+            --title "matsuri-mobile debug APK $TAG" \
+            --notes "CI smoke: Rust .so (arm64) + assembleDebug. Decision lib not wired yet (fail-closed stub). Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --prerelease || gh release upload "$TAG" android/app/build/outputs/apk/debug/app-debug.apk --clobber
+          gh release view "$TAG" --json url,assets
