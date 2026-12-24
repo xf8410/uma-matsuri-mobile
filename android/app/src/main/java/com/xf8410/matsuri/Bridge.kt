@@ -41,7 +41,16 @@ object EngineData {
 /** 引擎初始化状态：档位 search_n（0 手写/512 快速/1024 均衡/2048 全力，
  *  真机实测后定版；桌面默认 8192 不照搬）。换档 = 重新 init。 */
 object Engine {
-    @Volatile var searchN: Int = 0
+    // 默认搜索档 512（快速）：同机与游戏抢核保守优先；手写档无期望/运气分，只作保底。
+    const val DEFAULT_SEARCH_N: Int = 512
+    @Volatile var searchN: Int = DEFAULT_SEARCH_N
+    fun tierLabel(n: Int): String = when (n) {
+        0 -> "手写档(0)"
+        512 -> "搜索档512（快速，默认）"
+        1024 -> "搜索档1024（均衡）"
+        2048 -> "搜索档2048（全力）"
+        else -> "搜索档$n"
+    }
     @Volatile var ready: Boolean = false
     @Volatile var status: String = "决策库未初始化"
     @Synchronized fun init(ctx: Context, n: Int): String {
@@ -50,7 +59,7 @@ object Engine {
         val dir = runCatching { EngineData.ensure(ctx) }
             .getOrElse { ready = false; status = "data 解压失败: ${it.message}"; return status }
         ready = NativeBridge.nativeInit(dir.absolutePath, n)
-        status = if (ready) "真引擎就绪（search_n=$n），等待新帧"
+        status = if (ready) "真引擎就绪（当前档：${tierLabel(n)}），等待新帧"
                  else "引擎初始化失败: ${NativeBridge.lastError()}"
         return status
     }
@@ -147,10 +156,11 @@ object FrameStore {
         }
     }
 }
-/** 决策 JSON -> 照着点人话：大字首选（悬浮窗放大首行）/ 点哪个位置 /
- *  第二候选分差 / 状态行。只显示推荐、用户自己在游戏里点，不自动化。
- *  口径：turn 0 基；期望终局分 t_n 八万级是判据，属性分不混报；
- *  手写档无搜索分明示。 */
+/** 决策 JSON -> 普通悬浮窗人话：首选 / 点哪个位置 / 第二候选分差 /
+ *  期望终局分 + 运气三笔账。只显示推荐、用户自己在游戏里点，不自动化。
+ *  口径：turn 0 基；期望终局分八万级，运气/操作/偏离为官方评分口径，
+ *  不与属性分混报；字段缺失/null 明示暂无，绝不拿 0 冒充；
+ *  手写档无搜索分、无运气分明示。 */
 object DecisionText {
     /** 候选描述尾部的估值数字（如「流镝稽古 572.2」）不是按钮名，剥掉。 */
     fun actionName(desc: String): String =
@@ -180,6 +190,43 @@ object DecisionText {
             else -> "在游戏里点同名按钮"
         }
     }
+    private fun signed(v: Long): String = if (v > 0) "+$v" else "$v"
+    private fun longField(extra: JSONObject?, name: String): Long? =
+        if (extra != null && extra.has(name) && !extra.isNull(name)) extra.optLong(name) else null
+    private fun doubleField(extra: JSONObject?, name: String): Double? =
+        if (extra != null && extra.has(name) && !extra.isNull(name)) extra.optDouble(name) else null
+
+    /** 期望 + 运气行：字段来自引擎 scenario_extra（LuckTracker 快照），
+     *  本层只渲染不计算；缺失/null 明示暂无。 */
+    fun luckLines(extra: JSONObject?, source: String): String {
+        if (source == "hand") return "\n手写档：无搜索分、无运气分（切搜索档才有）"
+        if (source != "search") return "\n运气分暂无（来源未知）"
+        val sb = StringBuilder()
+        val expected = longField(extra, "expected_score")
+        sb.append(if (expected != null) "\n期望终局分 $expected" else "\n期望终局分暂无")
+        val luckTotal = longField(extra, "pure_luck_total")
+        if (luckTotal == null) {
+            sb.append("｜运气分暂无（首帧/未推进）")
+        } else {
+            val delta = longField(extra, "pure_luck_delta")
+            sb.append("｜运气 ${signed(luckTotal)}")
+            sb.append(if (delta != null) "（本步 ${signed(delta)}）" else "（本步暂无）")
+            val skill = longField(extra, "skill_gain_total")
+            sb.append(if (skill != null) "｜操作 ${signed(skill)}" else "｜操作暂无")
+            val regret = longField(extra, "regret_total")
+            sb.append(when {
+                regret == null -> "｜偏离暂无"
+                regret == 0L -> "｜偏离 0"
+                else -> "｜偏离 -${kotlin.math.abs(regret)}"
+            })
+        }
+        val p90 = doubleField(extra, "p90_prob")
+        if (p90 != null) sb.append("｜冲高分概率 ${"%.1f".format(p90 * 100)}%")
+        val quit = extra?.optString("quit_status") ?: ""
+        if (quit == "warn" || quit == "quit") sb.append("｜预警 $quit")
+        return sb.toString()
+    }
+
     fun render(json: String): String = runCatching {
         val o = JSONObject(json)
         when (o.optString("type")) {
@@ -191,7 +238,7 @@ object DecisionText {
                 val best = desc?.optString(idx) ?: "动作#$idx"
                 val extra = o.optJSONObject("scenario_extra")
                 val source = extra?.optString("score_source") ?: ""
-                val sb = StringBuilder("★点这个★ ${actionName(best)}\n${positionHint(best)}（T$turn）")
+                val sb = StringBuilder("推荐：${actionName(best)}（T$turn）\n${positionHint(best)}")
                 if (scores != null && idx >= 0 && !scores.isNull(idx)) {
                     var second = Double.NEGATIVE_INFINITY; var secondDesc = ""
                     for (i in 0 until scores.length()) {
@@ -204,14 +251,7 @@ object DecisionText {
                         sb.append("\n第二：${actionName(secondDesc)}（差 ${"%.0f".format(diff)}，不用点）")
                     }
                 }
-                val expected = extra?.optLong("expected_score", -1L) ?: -1L
-                sb.append(when {
-                    source == "search" && expected > 0 -> "\n期望终局分 $expected（搜索档）"
-                    source == "hand" -> "\n手写档（无搜索分）"
-                    else -> ""
-                })
-                val quit = extra?.optString("quit_status") ?: ""
-                if (quit == "warn" || quit == "quit") sb.append(" 运气预警:$quit")
+                sb.append(luckLines(extra, source))
                 sb.toString()
             }
             "info" -> "T${o.optInt("turn", -1)} 本帧不决策：${o.optString("reason", o.optString("message", ""))}"

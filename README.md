@@ -13,8 +13,8 @@ SHA-256 去重（双目录镜像不重复喂引擎），悬浮窗/主界面带�
 `xf8410/umaai-matsuri` PR#6 修复分支 + `umaai_next` 子模块到 `engine/`，
 本仓不含上游代码与真帧；`data/` 由 CI 拷入 APK assets）。
 
-- `android/` App（arm64-v8a，minSdk 26 / target 34，v0.3.0）：首启解
-  data 到私有目录、档位 0/512/1024/2048、决策三行渲染、全部文件
+- `android/` App（arm64-v8a，minSdk 26 / target 34，v0.3.2）：首启解
+  data 到私有目录、档位 0/512（默认）/1024/2048、普通悬浮窗渲染（推荐/第二分差/期望终局分/运气三笔账/冲高分概率，字段缺失明示暂无）、全部文件
   访问读双帧目录、悬浮窗权限守卫
 - `rust/matsuri-mobile/` JNI 四接口（init/handleFrame/reset/lastError）
   + `replay` 回放一致性 bin

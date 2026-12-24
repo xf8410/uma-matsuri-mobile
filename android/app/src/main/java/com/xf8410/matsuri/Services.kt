@@ -5,13 +5,6 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.*
 import android.provider.Settings
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.AbsoluteSizeSpan
-import android.text.style.ForegroundColorSpan
-import android.text.style.StyleSpan
-import android.graphics.Typeface
-import android.util.TypedValue
 import android.view.*
 import android.widget.TextView
 /** 前台服务保活 + 双目录轮询（500ms）：hachimi/matsuri 优先 +
@@ -58,7 +51,7 @@ class FrameWatchService : Service() {
     override fun onBind(i: Intent?) = null
     companion object { const val ACTION_DECISION = "com.xf8410.matsuri.DECISION" }
 }
-/** 游戏内悬浮小窗：推荐/第二候选分差/状态行 + 帧来源；等待新帧明示双目录。
+/** 游戏内悬浮小窗（普通版样式）：推荐/第二候选分差/期望+运气行 + 帧来源；等待新帧明示双目录。
  *  无悬浮窗权限时不 addView（防崩），主界面引导授权。
  *  TODO: 拖动、长按收起小圆点、点进详情。 */
 class OverlayService : Service() {
@@ -69,19 +62,7 @@ class OverlayService : Service() {
             val file = i.getStringExtra("file") ?: ""
             val body = DecisionText.render(i.getStringExtra("json") ?: "") +
                 if (src.isNotEmpty()) "\n来源：$src/$file" else ""
-            tv?.text = bigFirstLine(body)
-        }
-        /** 首行大字加粗黄色（★点这个★ 动作名），其余小字：
-         *  用户不用读懂分数，照首选在游戏里自己点。 */
-        private fun bigFirstLine(body: String): CharSequence {
-            val end = body.indexOf('\n').let { if (it < 0) body.length else it }
-            val sp = SpannableString(body)
-            val px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 28f,
-                resources.displayMetrics).toInt()
-            sp.setSpan(AbsoluteSizeSpan(px), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            sp.setSpan(StyleSpan(Typeface.BOLD), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            sp.setSpan(ForegroundColorSpan(Color.YELLOW), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            return sp
+            tv?.text = body
         }
     }
     override fun onCreate() { super.onCreate()

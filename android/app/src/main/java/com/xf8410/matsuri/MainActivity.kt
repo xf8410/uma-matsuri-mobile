@@ -23,11 +23,11 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
         status = TextView(this).apply { textSize = 18f; text = "引擎初始化中…" }
         root.addView(status)
-        val tiers = listOf(0 to "手写档(0)", 512 to "快速(512)", 1024 to "均衡(1024)", 2048 to "全力(2048)")
+        val tiers = listOf(0 to "手写档(0)", 512 to "快速(512·默认)", 1024 to "均衡(1024)", 2048 to "全力(2048)")
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((n, label) in tiers) row.addView(Button(this).apply {
             text = label; setOnClickListener {
-                status.text = "切换档位 search_n=$n 初始化中…"
+                status.text = "切换到${Engine.tierLabel(n)}，初始化中…"
                 Thread { val s = Engine.init(this@MainActivity, n)
                     runOnUiThread { status.text = s } }.start()
             } })
@@ -43,7 +43,7 @@ class MainActivity : Activity() {
             startForegroundService(Intent(this@MainActivity, FrameWatchService::class.java))
             if (Settings.canDrawOverlays(this@MainActivity)) {
                 startService(Intent(this@MainActivity, OverlayService::class.java))
-                status.text = "监听中：hachimi/matsuri（优先）+ Download/uma_so/matsuri，等待新帧"
+                status.text = "监听中（当前档：${Engine.tierLabel(Engine.searchN)}）：hachimi/matsuri（优先）+ Download/uma_so/matsuri，等待新帧"
             } else {
                 Toast.makeText(this@MainActivity, "监听已启动；悬浮窗未授权，点上方按钮开权限", Toast.LENGTH_LONG).show()
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
