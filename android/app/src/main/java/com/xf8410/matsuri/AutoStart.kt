@@ -16,6 +16,10 @@ object SoClient {
     const val GAME_PACKAGE = "jp.co.cygames.umamusume"
     const val BASE = "http://127.0.0.1:18765"
     const val URL_ON = "$BASE/matsuri-on"
+    /** 关闭口径：关悬浮窗/停监听都不关 so 帧开关，本 App 没有关帧
+     *  开关的端点调用；帧开关保持开启，so 继续写帧保存。 */
+    const val CLOSE_KEEPS_FRAME_ON =
+        "关闭不关 so 帧开关：帧开关保持开启，帧继续保存"
     const val URL_STATUS = "$BASE/matsuri/status"
 
     data class Status(val active: Boolean, val written: Long, val lastError: String)
