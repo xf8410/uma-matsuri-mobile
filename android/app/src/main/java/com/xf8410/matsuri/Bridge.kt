@@ -38,18 +38,30 @@ object EngineData {
         return dir
     }
 }
-/** 引擎初始化状态：档位 search_n（0 手写/512 快速/1024 均衡/2048 全力，
- *  真机实测后定版；桌面默认 8192 不照搬）。换档 = 重新 init。 */
+/** 引擎初始化状态：档位 search_n（用户 2026-12-24 定版默认 8192，
+ *  与电脑版同档；可降档 4096/2048/1024/512/0 手写）。换档 = 重新 init。
+ *  8192 每回合耗时/发热待真机实测，状态行明示实际耗时，不擅自降档。 */
 object Engine {
-    // 默认搜索档 512（快速）：同机与游戏抢核保守优先；手写档无期望/运气分，只作保底。
-    const val DEFAULT_SEARCH_N: Int = 512
+    const val DEFAULT_SEARCH_N: Int = 8192
+    /** 搜索线程：用户定 8 核运行，上限按设备核心数（Rust 侧同口径）。 */
+    const val TARGET_THREADS: Int = 8
+    fun actualThreads(): Int =
+        minOf(TARGET_THREADS, Runtime.getRuntime().availableProcessors()).coerceAtLeast(1)
     @Volatile var searchN: Int = DEFAULT_SEARCH_N
+    @Volatile var lastElapsedMs: Long = -1
     fun tierLabel(n: Int): String = when (n) {
         0 -> "手写档(0)"
-        512 -> "搜索档512（快速，默认）"
+        512 -> "搜索档512（快速）"
         1024 -> "搜索档1024（均衡）"
         2048 -> "搜索档2048（全力）"
+        4096 -> "搜索档4096（高）"
+        8192 -> "搜索档8192（电脑版同档，默认）"
         else -> "搜索档$n"
+    }
+    /** 状态行：档位 + 线程 + 上回合耗时，明示不藏。 */
+    fun perfLine(): String {
+        val t = if (lastElapsedMs >= 0) "本回合 ${"%.1f".format(lastElapsedMs / 1000.0)}s" else "本回合耗时暂无"
+        return "${tierLabel(searchN)} · ${actualThreads()}核 · $t"
     }
     @Volatile var ready: Boolean = false
     @Volatile var status: String = "决策库未初始化"
@@ -227,6 +239,33 @@ object DecisionText {
         return sb.toString()
     }
 
+    /** 五个选择：电脑版 online 输出 candidate_descriptions/scores 同表
+     *  （output.rs 候选打分表供小黑板显示），按分降序取前五，
+     *  首选即 action_index 高亮标「首选」，其余标与首选分差；
+     *  候选不足五显示实际数，无候选明示暂无，不编。 */
+    fun topFive(o: JSONObject): String {
+        val desc = o.optJSONArray("candidate_descriptions")
+        val scores = o.optJSONArray("candidate_scores")
+        val idx = o.optInt("action_index", -1)
+        if (desc == null || scores == null || desc.length() == 0)
+            return "五个选择暂无（本帧无候选表）"
+        val rows = (0 until minOf(desc.length(), scores.length()))
+            .filter { !scores.isNull(it) }
+            .map { it to scores.optDouble(it) }
+            .sortedByDescending { it.second }
+            .take(5)
+        if (rows.isEmpty()) return "五个选择暂无（候选无分数）"
+        val bestScore = rows.first().second
+        val sb = StringBuilder("五个选择（电脑版同口径）：")
+        rows.forEachIndexed { rank, (i, s) ->
+            val name = actionName(desc.optString(i))
+            val tag = if (i == idx) "【首选】" else "差 ${"%.0f".format(bestScore - s)}"
+            sb.append("\n${rank + 1}. $name $tag · ${positionHint(name)}")
+        }
+        if (rows.size < 5) sb.append("\n（本帧只有 ${rows.size} 个候选）")
+        return sb.toString()
+    }
+
     fun render(json: String): String = runCatching {
         val o = JSONObject(json)
         when (o.optString("type")) {
@@ -252,6 +291,7 @@ object DecisionText {
                     }
                 }
                 sb.append(luckLines(extra, source))
+                sb.append("\n").append(topFive(o))
                 sb.toString()
             }
             "info" -> "T${o.optInt("turn", -1)} 本帧不决策：${o.optString("reason", o.optString("message", ""))}"
@@ -259,4 +299,71 @@ object DecisionText {
             else -> json
         }
     }.getOrDefault(json)
+}
+
+/** 面板数据（电脑版小黑板式）：只读帧 baseGame/festa 展示，不参与决策
+ *  （training 预览 G13 只验算不进决策，本层仅显示游戏预览值，
+ *  lower+upper 为表示值、≥1200 已折半，标注口径）。
+ *  帧里没有的（因子/履历/道具）明示暂无，不编假数。 */
+object PanelData {
+    val AXES = listOf("速", "耐", "力", "根", "智")
+    val AXIS_NAMES = listOf("速度", "耐力", "力量", "根性", "智力")
+    /** 训练指令 ID 非顺序：101速/105耐/102力/103根/106智。 */
+    val TRAIN_IDS = listOf("101", "105", "102", "103", "106")
+    val MOTIVATION = listOf("暂无", "绝不调", "不调", "普通", "好调", "绝好调")
+
+    data class Column(
+        val axis: Int, val gain: Int, val skillPt: Int, val vital: Int,
+        val failureRate: Int, val heads: Int, val detail: String,
+    )
+
+    fun header(frameJson: String?): String {
+        if (frameJson.isNullOrBlank()) return "等待新帧…"
+        return runCatching {
+            val b = JSONObject(frameJson).optJSONObject("baseGame")
+                ?: return "帧缺 baseGame，面板暂无"
+            val turn = b.optInt("turn", -1)
+            val five = b.optJSONArray("fiveStatus")
+            val fiveText = if (five != null && five.length() >= 5)
+                AXES.indices.joinToString(" ") { "${AXES[it]}${five.optInt(it)}" } else "五维暂无"
+            val mot = b.optInt("motivation", 0)
+            "T$turn 回合 · 体力 ${b.optInt("vital", -1)}/${b.optInt("maxVital", -1)}" +
+                " · 干劲 ${MOTIVATION.getOrElse(mot) { "暂无" }}" +
+                " · 技能点 ${b.optInt("skillPt", -1)}\n$fiveText"
+        }.getOrDefault("帧解析失败，面板暂无")
+    }
+
+    /** 五列训练：主涨幅/技能点/体力/失败率/人头数；缺预览明示暂无。 */
+    fun columns(frameJson: String?): List<Column> {
+        val empty = AXES.indices.map {
+            Column(it, 0, 0, 0, -1, -1, "${AXIS_NAMES[it]}训练：预览暂无")
+        }
+        if (frameJson.isNullOrBlank()) return empty
+        return runCatching {
+            val b = JSONObject(frameJson).optJSONObject("baseGame") ?: return empty
+            val training = b.optJSONObject("training")
+            val dist = b.optJSONArray("personDistribution")
+            AXES.indices.map { axis ->
+                val t = training?.optJSONObject(TRAIN_IDS[axis])
+                val heads = dist?.optJSONArray(axis)?.let { row ->
+                    (0 until row.length()).count { row.optInt(it, -1) != -1 }
+                } ?: -1
+                if (t == null) {
+                    Column(axis, 0, 0, 0, -1, heads,
+                        "${AXIS_NAMES[axis]}训练：预览暂无（合宿/事件帧）· 人头 ${if (heads >= 0) heads else "暂无"}")
+                } else {
+                    val lower = t.optJSONArray("lower"); val upper = t.optJSONArray("upper")
+                    fun sum(i: Int) = (lower?.optInt(i, 0) ?: 0) + (upper?.optInt(i, 0) ?: 0)
+                    val gains = (0..4).map { sum(it) }
+                    val detail = "${AXIS_NAMES[axis]}训练（左起第${axis + 1}个）\n" +
+                        AXES.indices.joinToString(" ") { "${AXES[it]}+${gains[it]}" } +
+                        "\n技能点 +${sum(5)} · 体力 ${sum(6)} · 失败率 ${t.optInt("failureRate", -1)}%" +
+                        " · 人头 ${if (heads >= 0) heads else "暂无"}" +
+                        "\n（预览表示值，≥1200 已折半）"
+                    Column(axis, gains[axis], sum(5), sum(6),
+                        t.optInt("failureRate", -1), heads, detail)
+                }
+            }
+        }.getOrDefault(empty)
+    }
 }

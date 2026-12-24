@@ -21,9 +21,10 @@ use jni::JNIEnv;
 use matsuri_ai::{OnlineSession, TrainerKind};
 use matsuri_core::{MatsuriConfig, MatsuriData};
 
-/// 档位（真机实测后定版）：手写0 / 快速512 / 均衡1024 / 全力2048。
-/// 桌面默认 8192 是 24 线程口径，手机不照搬。
-pub const SEARCH_TIERS: [u32; 4] = [0, 512, 1024, 2048];
+/// 档位：用户 2026-12-24 定版默认 8192 与电脑版同档，可降档。
+pub const SEARCH_TIERS: [u32; 6] = [0, 512, 1024, 2048, 4096, 8192];
+pub const DEFAULT_SEARCH_N: usize = 8192;
+pub const TARGET_THREADS: usize = 8;
 
 struct Engine {
     session: OnlineSession,
@@ -46,16 +47,16 @@ pub fn last_error() -> String {
     LAST_ERROR.lock().map(|s| s.clone()).unwrap_or_default()
 }
 
-/// 手机搜索线程上限：与游戏同机抢核要保守，真机实测后调。
+/// 搜索线程：用户定 8 核运行，上限按设备核心数。
 fn default_threads() -> usize {
     std::thread::available_parallelism()
-        .map(|n| n.get().saturating_sub(2).clamp(1, 4))
-        .unwrap_or(2)
+        .map(|n| n.get().clamp(1, TARGET_THREADS))
+        .unwrap_or(TARGET_THREADS)
 }
 
 /// 装配真引擎会话。`data_dir` 须含引擎 `data/` 全套文件
 /// （ai_config.toml / matsuri_config.toml / cardDB.json / 权重 toml 等）。
-/// `threads = 0` 用手机默认（大核数-2，上限 4）；rayon 全局池只建一次，
+/// `threads = 0` 用默认 8 核（上限设备核心数）；rayon 全局池只建一次，
 /// 换档重建会话不换池。
 pub fn init_engine(data_dir: &Path, search_n: usize, threads: usize) -> Result<()> {
     let threads = if threads == 0 {

@@ -18,9 +18,45 @@ class DecisionTextTest {
         assertEquals("点同名稽古/排练按钮", DecisionText.positionHint("流镝稽古 572.2"))
         assertEquals("在游戏里点同名按钮", DecisionText.positionHint("未知动作"))
     }
-    @Test fun defaultTierIsSearch512() {
-        assertEquals(512, Engine.DEFAULT_SEARCH_N)
-        assertEquals(512, Engine.searchN)
+    @Test fun defaultTierIsSearch8192EightThreads() {
+        assertEquals(8192, Engine.DEFAULT_SEARCH_N)
+        assertEquals(8192, Engine.searchN)
+        assertEquals(8, Engine.TARGET_THREADS)
+        assertTrue(Engine.actualThreads() in 1..8)
+        assertTrue(Engine.perfLine().contains("8192"))
+        assertTrue(Engine.perfLine().contains("核"))
+    }
+    @Test fun topFiveSortedWithDiffs() {
+        val json = """{"type":"decision","turn":40,"action_index":1,
+            "candidate_descriptions":["休息","智力训练","速度训练","外出","力量训练","根性训练"],
+            "candidate_scores":[0.0,300.0,200.0,-100.0,150.0,50.0],
+            "scenario_extra":{"score_source":"search","expected_score":85629,
+            "pure_luck_total":320,"pure_luck_delta":80,"skill_gain_total":520,
+            "regret_total":120,"p90_prob":0.123,"quit_status":"ok"}}"""
+        val out = DecisionText.render(json)
+        assertTrue(out.contains("五个选择（电脑版同口径）："))
+        assertTrue(out.contains("1. 智力训练 【首选】"))
+        assertTrue(out.contains("2. 速度训练 差 100"))
+        assertTrue(out.contains("5. 休息 差 300"))
+        assertFalse(out.contains("6."))
+    }
+    @Test fun panelHeaderAndColumns() {
+        val frame = """{"baseGame":{"turn":40,"vital":55,"maxVital":108,
+            "motivation":5,"skillPt":3118,"fiveStatus":[1952,654,924,704,998],
+            "personDistribution":[[-1,-1],[1,3],[5],[],[2,4,6]],
+            "training":{"101":{"failureRate":0,"lower":[9,0,2,0,0,8,-22],"upper":[0,0,0,0,0,0,0]},
+            "106":{"failureRate":0,"lower":[4,0,0,0,39,27,10],"upper":[0,0,0,0,7,1,0]}}},
+            "festa":{}} """
+        val h = PanelData.header(frame)
+        assertTrue(h.contains("T40 回合"))
+        assertTrue(h.contains("体力 55/108"))
+        assertTrue(h.contains("绝好调"))
+        val cols = PanelData.columns(frame)
+        assertEquals(5, cols.size)
+        assertEquals(9, cols[0].gain)
+        assertEquals(46, cols[4].gain)
+        assertEquals(3, cols[4].heads)
+        assertTrue(cols[1].detail.contains("预览暂无"))
     }
     @Test fun renderLuckFull() {
         val json = """{"type":"decision","turn":40,"action_index":0,

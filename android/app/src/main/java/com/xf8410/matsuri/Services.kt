@@ -6,7 +6,8 @@ import android.graphics.PixelFormat
 import android.os.*
 import android.provider.Settings
 import android.view.*
-import android.widget.TextView
+import android.graphics.drawable.GradientDrawable
+import android.widget.*
 /** 前台服务保活 + 双目录轮询（500ms）：hachimi/matsuri 优先 +
  *  Download/uma_so/matsuri（见 FrameStore 优先/去重口径）；
  *  新帧 -> 真引擎 -> 广播决策+来源。计算在后台线程，UI 永不阻塞；
@@ -38,9 +39,13 @@ class FrameWatchService : Service() {
                 Thread {
                     try {
                         Engine.ensure(this@FrameWatchService)
+                        val t0 = System.currentTimeMillis()
                         val out = NativeBridge.handleFrame(frame.json)
+                        Engine.lastElapsedMs = System.currentTimeMillis() - t0
                         sendBroadcast(Intent(ACTION_DECISION)
                             .putExtra("json", out)
+                            .putExtra("frame", frame.json)
+                            .putExtra("elapsed_ms", Engine.lastElapsedMs)
                             .putExtra("source", frame.sourceLabel)
                             .putExtra("file", frame.fileName))
                     } finally { busy = false }
@@ -70,49 +75,152 @@ class FrameWatchService : Service() {
         const val ACTION_SO_STATUS = "com.xf8410.matsuri.SO_STATUS"
     }
 }
-/** 游戏内悬浮小窗（普通版样式）：推荐/第二候选分差/期望+运气行 + 帧来源；等待新帧明示双目录。
- *  无悬浮窗权限时不 addView（防崩），主界面引导授权。
- *  TODO: 拖动、长按收起小圆点、点进详情。 */
+/** 游戏内悬浮面板（电脑版小黑板式，普通版非大字）：顶部回合/体力/干劲/
+ *  技能点+五维，警告/状态行，五列训练可点看详情，页签 当前/五选/运气/
+ *  因子/履历 可点切换，可折叠。只看账不执行游戏动作，用户自己点游戏。
+ *  帧里没有的因子/履历明示暂无。无悬浮窗权限时不 addView。 */
 class OverlayService : Service() {
-    private var wm: WindowManager? = null; private var tv: TextView? = null
+    private var wm: WindowManager? = null
+    private var root: LinearLayout? = null
+    private var headerTv: TextView? = null
+    private var statusTv: TextView? = null
+    private var columnsRow: LinearLayout? = null
+    private var contentTv: TextView? = null
+    private var tabRow: LinearLayout? = null
     private var soLine = "等待游戏/so…自动开育成帧中"
-    private var body = "等待新帧\n监听 hachimi/matsuri（优先）\n+ Download/uma_so/matsuri"
-    private fun refresh() { tv?.text = body + "\n" + soLine }
+    private var decisionJson: String? = null
+    private var frameJson: String? = null
+    private var sourceLine = ""
+    private var tab = "当前"
+    private var collapsed = false
+    private val tabs = listOf("当前", "五选", "运气", "因子", "履历")
+
+    private fun bg(color: Int, radius: Float = 24f) = GradientDrawable().apply {
+        setColor(color); cornerRadius = radius
+    }
+    private fun tv(text: String, size: Float, color: Int, bold: Boolean = false) =
+        TextView(this).apply {
+            this.text = text; textSize = size; setTextColor(color)
+            if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(16, 8, 16, 8)
+        }
+
+    private fun refresh() {
+        headerTv?.text = PanelData.header(frameJson)
+        statusTv?.text = Engine.perfLine() + "\n" + soLine +
+            if (sourceLine.isNotEmpty()) "\n$sourceLine" else ""
+        // 五列训练按钮：主涨幅+人头，点开详情（只看账）
+        columnsRow?.removeAllViews()
+        for (col in PanelData.columns(frameJson)) {
+            val label = "${PanelData.AXES[col.axis]}\n+${col.gain}\n人头${if (col.heads >= 0) col.heads else "-"}"
+            columnsRow?.addView(Button(this).apply {
+                text = label; textSize = 13f
+                setTextColor(Color.rgb(27, 94, 32))
+                background = bg(Color.rgb(232, 245, 233), 16f)
+                layoutParams = LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener { tab = "当前"; contentTv?.text = col.detail; markTabs() }
+            })
+        }
+        contentTv?.text = when (tab) {
+            "五选" -> decisionJson?.let {
+                runCatching { DecisionText.topFive(org.json.JSONObject(it)) }
+                    .getOrDefault("五个选择暂无")
+            } ?: "等待新帧…"
+            "运气" -> decisionJson?.let {
+                runCatching {
+                    val o = org.json.JSONObject(it)
+                    val extra = o.optJSONObject("scenario_extra")
+                    DecisionText.luckLines(extra, extra?.optString("score_source") ?: "")
+                        .trim()
+                }.getOrDefault("运气分暂无")
+            } ?: "等待新帧…"
+            "因子" -> "因子页暂无（帧里没有因子数据，不编假数）"
+            "履历" -> "履历页暂无（帧里没有履历数据，不编假数）"
+            else -> decisionJson?.let { DecisionText.render(it) }
+                ?: "等待新帧\n监听 hachimi/matsuri（优先）+ Download/uma_so/matsuri"
+        }
+        val vis = if (collapsed) View.GONE else View.VISIBLE
+        columnsRow?.visibility = vis; contentTv?.visibility = vis; tabRow?.visibility = vis
+    }
+    private fun markTabs() {
+        val row = tabRow ?: return
+        for (i in 0 until row.childCount) {
+            val b = row.getChildAt(i) as? Button ?: continue
+            val on = b.text.toString() == tab
+            b.setTextColor(if (on) Color.WHITE else Color.rgb(27, 94, 32))
+            b.background = bg(if (on) Color.rgb(46, 125, 50) else Color.rgb(232, 245, 233), 16f)
+        }
+    }
+
     private val rx = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             if (i.action == FrameWatchService.ACTION_SO_STATUS) {
                 soLine = i.getStringExtra("line") ?: soLine; refresh(); return
             }
+            decisionJson = i.getStringExtra("json")
+            frameJson = i.getStringExtra("frame") ?: frameJson
             val src = i.getStringExtra("source") ?: ""
             val file = i.getStringExtra("file") ?: ""
-            body = DecisionText.render(i.getStringExtra("json") ?: "") +
-                if (src.isNotEmpty()) "\n来源：$src/$file" else ""
+            sourceLine = if (src.isNotEmpty()) "来源：$src/$file" else ""
             refresh()
         }
     }
     override fun onCreate() { super.onCreate()
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         wm = getSystemService(WindowManager::class.java)
-        tv = TextView(this).apply {
-            text = body + "\n" + soLine
-            textSize = 16f; setPadding(24, 16, 24, 16)
-            setTextColor(Color.WHITE); setBackgroundColor(Color.argb(180, 0, 0, 0))
-            maxWidth = 720
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 14, 20, 14)
+            background = bg(Color.argb(242, 255, 255, 255), 28f)
         }
-        val p = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,
+        val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        titleRow.addView(tv("骏大祭 AI · v0.3.5", 16f, Color.rgb(27, 94, 32), true).apply {
+            layoutParams = LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        titleRow.addView(Button(this).apply {
+            text = "折叠"; textSize = 13f
+            setOnClickListener { collapsed = !collapsed; text = if (collapsed) "展开" else "折叠"; refresh() }
+        })
+        panel.addView(titleRow)
+        headerTv = tv("等待新帧…", 15f, Color.rgb(33, 33, 33), true)
+        panel.addView(headerTv)
+        statusTv = tv(soLine, 13f, Color.rgb(97, 97, 97))
+        panel.addView(statusTv)
+        columnsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        panel.addView(columnsRow)
+        tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (name in tabs) tabRow?.addView(Button(this).apply {
+            text = name; textSize = 14f
+            layoutParams = LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { tab = name; refresh(); markTabs() }
+        })
+        panel.addView(tabRow)
+        contentTv = tv("等待新帧…", 15f, Color.rgb(33, 33, 33))
+        panel.addView(ScrollView(this).apply {
+            addView(contentTv)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 560)
+        })
+        root = panel
+        val width = (resources.displayMetrics.widthPixels * 0.92).toInt()
+        val p = WindowManager.LayoutParams(width,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
-        p.gravity = Gravity.END or Gravity.CENTER_VERTICAL
-        wm?.addView(tv, p)
+        p.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+        wm?.addView(panel, p)
         registerReceiver(rx, IntentFilter().apply {
             addAction(FrameWatchService.ACTION_DECISION)
             addAction(FrameWatchService.ACTION_SO_STATUS)
         }, RECEIVER_NOT_EXPORTED)
+        refresh(); markTabs()
     }
     override fun onDestroy() {
         runCatching { unregisterReceiver(rx) }
-        tv?.let { runCatching { wm?.removeView(it) } }
+        root?.let { runCatching { wm?.removeView(it) } }
         super.onDestroy()
     }
     override fun onBind(i: Intent?) = null

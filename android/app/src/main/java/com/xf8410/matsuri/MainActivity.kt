@@ -7,10 +7,10 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import android.widget.*
-/** 主界面 v0.3.3：真引擎 + 档位 + 自动开育成帧 + 一键拉起游戏。
+/** 主界面 v0.3.5：真引擎 + 档位 + 自动开育成帧 + 一键拉起游戏。
  *  点「启动游戏」只拉起日服 App 本体并自动开育成帧+监听，
  *  不自动进剧本、不点训练、不执行任何游戏动作，推荐照着手动点。
- *  档位 search_n：0 手写 / 512 快速（默认）/ 1024 均衡 / 2048 全力。 */
+ *  档位 search_n：8192 电脑版同档（默认，8核）/ 4096 / 2048 / 1024 / 512 / 0 手写，可降档。 */
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var soStatus: TextView
@@ -21,7 +21,7 @@ class MainActivity : Activity() {
             }
             val src = i.getStringExtra("source") ?: ""
             val file = i.getStringExtra("file") ?: ""
-            status.text = DecisionText.render(i.getStringExtra("json") ?: "") +
+            status.text = Engine.perfLine() + "\n" + DecisionText.render(i.getStringExtra("json") ?: "") +
                 if (src.isNotEmpty()) "\n来源：$src/$file" else ""
         }
     }
@@ -38,12 +38,12 @@ class MainActivity : Activity() {
     }
     override fun onCreate(b: Bundle?) { super.onCreate(b)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
-        status = TextView(this).apply { textSize = 18f; text = "引擎初始化中…（v0.3.3）" }
+        status = TextView(this).apply { textSize = 18f; text = "引擎初始化中…（v0.3.5）" }
         root.addView(status)
         soStatus = TextView(this).apply { textSize = 16f
             text = "育成帧：点「启动游戏」或「启动监听+悬浮窗」后自动开启，不用手动开浏览器" }
         root.addView(soStatus)
-        val tiers = listOf(0 to "手写档(0)", 512 to "快速(512·默认)", 1024 to "均衡(1024)", 2048 to "全力(2048)")
+        val tiers = listOf(8192 to "8192·默认", 4096 to "4096", 2048 to "2048", 1024 to "1024", 512 to "512", 0 to "手写(0)")
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((n, label) in tiers) row.addView(Button(this).apply {
             text = label; setOnClickListener {
