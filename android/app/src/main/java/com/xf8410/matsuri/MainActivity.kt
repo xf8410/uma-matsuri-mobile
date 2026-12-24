@@ -7,7 +7,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import android.widget.*
-/** 主界面 v0.3.9：真引擎 + 档位 + 自动开育成帧 + 一键拉起游戏。
+/** 主界面 v0.4.0：真引擎 + 档位 + 自动开育成帧 + 一键拉起游戏。
  *  点「启动游戏」只拉起日服 App 本体并自动开育成帧+监听，
  *  不自动进剧本、不点训练、不执行任何游戏动作，推荐照着手动点。
  *  档位 search_n：8192 电脑版同档（默认，8核）/ 4096 / 2048 / 1024 / 512 / 0 手写，可降档。 */
@@ -41,7 +41,7 @@ class MainActivity : Activity() {
         AppLog.log("app", AppLog.version() + " 主界面打开 档位=${Engine.searchN}" +
             " 日志目录=Download/uma_so/matsuri/logs/（无权限回退内部目录）")
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
-        status = TextView(this).apply { textSize = 18f; text = "引擎初始化中…（v0.3.9）" }
+        status = TextView(this).apply { textSize = 18f; text = "引擎初始化中…（v0.4.0）" }
         root.addView(status)
         soStatus = TextView(this).apply { textSize = 16f
             text = "育成帧：点「启动游戏」或「启动监听+悬浮窗」后自动开启，不用手动开浏览器" }
