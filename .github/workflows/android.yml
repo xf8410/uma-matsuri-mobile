@@ -180,8 +180,8 @@ jobs:
         run: |
           TAG="app-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
           gh release create "$TAG" android/app/build/outputs/apk/debug/app-debug.apk \
-            --title "matsuri-mobile v0.3.6 8192搜索+8核+面板UI+五选 APK $TAG" \
-            --notes "v0.3.6 用户定版：默认搜索8192与电脑版同档、8核运行（上限设备核心数），可降档4096/2048/1024/512/手写，状态行明示档位/核数/本回合耗时；电脑版小黑板式悬浮面板（顶部回合体力干劲技能点五维、五列训练可点看详情、页签当前/五选/运气/因子/履历可点、折叠），五个选择按电脑版candidate表前五首选高亮分差，运气三笔账保留突出；自动拉起游戏+自动开育成帧保留，只看账不执行游戏动作。8192耗时发热未真机验证，首测别用主号。引擎 ${ENGINE_REPO}@${ENGINE_REF}。固定签名版：旧debug签名版覆盖会报签名不一致，须先卸载旧版再装本版一次，之后新版可直接覆盖升级。Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --title "matsuri-mobile v0.3.7 8192搜索+8核+面板UI+五选 APK $TAG" \
+            --notes "v0.3.7 用户定版：默认搜索8192与电脑版同档、8核运行（上限设备核心数），可降档4096/2048/1024/512/手写，状态行明示档位/核数/本回合耗时；电脑版小黑板式悬浮面板（顶部回合体力干劲技能点五维、五列训练可点看详情、页签当前/五选/运气/因子/履历可点、折叠），五个选择按电脑版candidate表前五首选高亮分差，运气三笔账保留突出；自动拉起游戏+自动开育成帧保留，只看账不执行游戏动作。8192耗时发热未真机验证，首测别用主号。引擎 ${ENGINE_REPO}@${ENGINE_REF}。固定签名版：旧debug签名版覆盖会报签名不一致，须先卸载旧版再装本版一次，之后新版可直接覆盖升级。Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             || gh release upload "$TAG" android/app/build/outputs/apk/debug/app-debug.apk --clobber
           gh release edit "$TAG" --prerelease=false --latest
           gh release view "$TAG" --json url,assets,isPrerelease
