@@ -129,6 +129,9 @@ jobs:
         run: |
           grep -R "Android/media/jp.co.cygames.umamusume/hachimi/matsuri" android/app/src/main/java/
           grep -R "Download/uma_so/matsuri" android/app/src/main/java/
+          grep -R "127.0.0.1:18765/matsuri-on" android/app/src/main/java/
+          grep -R "jp.co.cygames.umamusume" android/app/src/main/AndroidManifest.xml
+          grep -R "127.0.0.1" android/app/src/main/res/xml/network_security_config.xml
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -156,8 +159,8 @@ jobs:
         run: |
           TAG="app-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
           gh release create "$TAG" android/app/build/outputs/apk/debug/app-debug.apk \
-            --title "matsuri-mobile v0.3.2 普通悬浮窗+运气分 APK $TAG" \
-            --notes "v0.3.2 真决策引擎 + 双目录监听 + 普通悬浮窗（去大字）+ 运气分显示（纯运气/本步/操作/偏离/冲高分概率，缺失明示暂无），默认搜索档512：Android/media/jp.co.cygames.umamusume/hachimi/matsuri/（优先，赛道存储统一目录）+ Download/uma_so/matsuri/，最新帧 SHA-256 去重，悬浮窗推荐带帧来源。档位 0/512（默认）/1024/2048。引擎 ${ENGINE_REPO}@${ENGINE_REF}。回放一致性 job 已过（手写档严格），帧选择/去重单测已过。需全部文件访问+悬浮窗权限。debug 签名：覆盖安装若报签名不一致先卸载旧版（外部帧目录不受影响）。首测别用主号。Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --title "matsuri-mobile v0.3.3 自动拉起+运气分 APK $TAG" \
+            --notes "v0.3.3 真决策引擎 + 双目录监听 + 普通悬浮窗（去大字）+ 运气分显示，默认搜索档512。自动拉起：启动监听后 App 自动调本机 so 开育成帧（先查 status、未开才 matsuri-on，游戏没起每3s重试，状态行明示等待/active/written），不用手动开浏览器；主界面「启动游戏」一键拉起日服本体并自动开育成帧+监听（只拉起游戏，不自动进剧本、不点训练）：Android/media/jp.co.cygames.umamusume/hachimi/matsuri/（优先，赛道存储统一目录）+ Download/uma_so/matsuri/，最新帧 SHA-256 去重，悬浮窗推荐带帧来源。档位 0/512（默认）/1024/2048。引擎 ${ENGINE_REPO}@${ENGINE_REF}。回放一致性 job 已过（手写档严格），帧选择/去重单测已过。需全部文件访问+悬浮窗权限。debug 签名：覆盖安装若报签名不一致先卸载旧版（外部帧目录不受影响）。首测别用主号。Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             || gh release upload "$TAG" android/app/build/outputs/apk/debug/app-debug.apk --clobber
           gh release edit "$TAG" --prerelease=false --latest
           gh release view "$TAG" --json url,assets,isPrerelease
